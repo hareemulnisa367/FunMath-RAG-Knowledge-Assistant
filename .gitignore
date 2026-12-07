@@ -1,0 +1,6 @@
+# Never commit keys or local data
+.env
+*.key
+keys.txt
+qdrant-keys.txt
+*.pdf
