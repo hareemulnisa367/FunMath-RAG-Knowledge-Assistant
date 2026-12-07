@@ -106,6 +106,10 @@ A single-page dashboard (plain HTML/CSS/JS, no build step) in the same design as
 | 📊 Insights | Questions the documents couldn't answer + feedback |
 | ⚙️ Settings | Webhook address and key, stored only in the browser |
 
+![Knowledge base](screenshots/dashboard-knowledge-base.png)
+![Insights](screenshots/dashboard-insights.png)
+![n8n workflow](screenshots/n8n-workflow.png)
+
 The key is **never** written into the files, so the dashboard code is safe to share.
 
 ---
