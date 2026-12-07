@@ -1,0 +1,2748 @@
+{
+  "name": "RAG Knowledge Assistant - PDF Q&A with Gemini, Qdrant and page citations",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag/ingest",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "114733da-baa9-472f-a0de-81e8b2296020",
+      "name": "Webhook: Ingest PDF",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1400,
+        0
+      ],
+      "webhookId": "e50272a4-897b-456a-8ac0-3286ab81a599"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag/ask",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "322ddc7f-373c-441f-ab36-c364516544e8",
+      "name": "Webhook: Ask Question",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1400,
+        200
+      ],
+      "webhookId": "0d888e9d-49bb-4e40-a628-51bb8e1847c8"
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "rag/documents",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "87418edc-0203-459f-a631-6527e5d8534e",
+      "name": "Webhook: List Documents",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1400,
+        400
+      ],
+      "webhookId": "87969fc4-302b-4d27-bf62-779a6ca5d1a4"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag/delete",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "faa5c25f-a4ba-454c-91cb-3c866eef5d7c",
+      "name": "Webhook: Delete Document",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1400,
+        600
+      ],
+      "webhookId": "d1c0b429-7178-4565-929c-350d20646187"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag/feedback",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ff6dc515-7d3a-449b-afa3-5f00c9c0ea5c",
+      "name": "Webhook: Feedback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1400,
+        800
+      ],
+      "webhookId": "c30c4e05-23dc-4735-b150-20b6080d308b"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== RAG KNOWLEDGE ASSISTANT – CONFIGURATION =====\n// Edit ONLY the values in CONFIG. No API keys go here – keys live in n8n Credentials.\nconst CONFIG = {\n  qdrant_url: 'https://YOUR-CLUSTER-ID.REGION.aws.cloud.qdrant.io:6333', // your Qdrant endpoint + :6333\n  collection: 'funmath_knowledge',\n  embedding_model: 'gemini-embedding-001',\n  embedding_dims: 768,            // must match the Qdrant collection \"size\"\n  chat_model: 'gemini-flash-lite-latest', // fast + rarely overloaded; any Gemini text model works\n  top_k: 5,                       // chunks retrieved per question\n  score_threshold: 0.55,          // below this = \"insufficient information\"\n  chunk_size: 1200,               // characters per chunk\n  chunk_overlap: 200,             // characters shared between neighbouring chunks\n  embed_batch_size: 20,           // chunks per Gemini embedding request\n  allowed_subjects: ['4024', '9709', 'general'],\n  max_history_turns: 6,           // follow-up memory sent by the website\n  assistant_name: 'Course Knowledge Assistant',\n  assistant_role: 'a friendly Cambridge mathematics tutor (O Level 4024, AS & A Level 9709)',\n  insufficient_message: \"I couldn't find enough information in the knowledge base to answer that. Try rephrasing your question, or ask about a topic covered in the uploaded documents.\"\n};\n\nconst base = CONFIG.qdrant_url.replace(/\\/+$/, '');\nCONFIG.qdrant_points_url = `${base}/collections/${CONFIG.collection}/points`;\nCONFIG.gemini_models_url = 'https://generativelanguage.googleapis.com/v1beta/models';\n\n// Work out which webhook started this run (works for test and production URLs)\nconst url = String($json.webhookUrl || '');\nconst match = url.match(/\\/rag\\/([a-z-]+)/);\nconst route = match ? match[1] : 'unknown';\n\nreturn {\n  json: {\n    route,\n    config: CONFIG,\n    body: (typeof $json.body === 'object' && $json.body !== null) ? $json.body : {},\n    query: $json.query || {}\n  },\n  binary: $input.item.binary\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "c4bf4479-75e9-47e8-9176-a77e2db76fee",
+      "name": "RAG Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1140,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "ingest",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "a6781f57-9c6c-4792-be0b-eaf8ab96f42c"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ingest"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "ask",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "d6a79c5e-82ef-46f3-82e4-05c7a4c928ec"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ask"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "documents",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "b7c9f527-83d3-4e85-af54-a3e7552e2f44"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "documents"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "delete",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "e098527c-85cb-4971-80ca-e609f25a14f6"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "delete"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "feedback",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "08cd5407-3486-43c8-8efa-766467404023"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "feedback"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "unknown"
+        }
+      },
+      "id": "e25d3caa-c171-43c9-a65c-bc79185e8b64",
+      "name": "Route Request",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -900,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: 'Unknown endpoint.' }) }}",
+        "options": {
+          "responseCode": 404
+        }
+      },
+      "id": "a47df2b3-1eb7-46e9-8019-62caea9ee2d9",
+      "name": "Respond: Unknown Route",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -640,
+        1300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Checks the uploaded file and form fields before anything expensive happens.\nconst cfg = $json.config;\nconst body = $json.body || {};\nconst bin = $input.item.binary || {};\nconst keys = Object.keys(bin);\nconst fail = (error) => ({ json: { ok: false, error } });\n\nif (keys.length === 0) {\n  return fail('No file received. Send the PDF as multipart/form-data in a field named \"file\".');\n}\nconst file = bin[keys[0]];\nconst fileName = file.fileName || 'document.pdf';\nconst mime = String(file.mimeType || '').toLowerCase();\nif (mime !== 'application/pdf' && !fileName.toLowerCase().endsWith('.pdf')) {\n  return fail(`Only PDF files are accepted (received \"${fileName}\").`);\n}\n\n// n8n stores size as text such as \"245 kB\" or \"1.2 MB\"\nconst sizeText = String(file.fileSize || '');\nconst sm = sizeText.match(/([\\d.]+)\\s*(B|kB|KB|MB|GB)/i);\nif (sm) {\n  const mult = { b: 1 / 1048576, kb: 1 / 1024, mb: 1, gb: 1024 }[sm[2].toLowerCase()];\n  if (parseFloat(sm[1]) * mult > 25) return fail('PDF is larger than 25 MB.');\n}\n\nconst subject = String(body.subject_code || '').trim();\nif (!cfg.allowed_subjects.includes(subject)) {\n  return fail(`subject_code is required and must be one of: ${cfg.allowed_subjects.join(', ')}.`);\n}\n\nconst title = String(body.title || fileName.replace(/\\.pdf$/i, '')).trim().slice(0, 200);\nconst slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);\nconst documentId = slug(body.document_id || `${subject}-${title}`);\nif (!documentId) return fail('Could not build a document_id. Provide a title or document_id.');\n\nreturn {\n  json: { ok: true, document_id: documentId, title, subject_code: subject, file_name: fileName },\n  binary: { pdf: file }\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "6fc00e3a-20cf-4e5e-b3cb-b461d2c8f107",
+      "name": "Validate Upload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -600,
+        -1300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1ac2a224-6454-48cd-bb62-fe3bc75ef549",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "ca8e567c-511d-40af-8b02-cb72b9d7584f",
+      "name": "Upload Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -380,
+        -1300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: $json.error }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "955aa526-1e68-4018-93e3-fe36e04a0d0c",
+      "name": "Respond: Invalid Upload (400)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -160,
+        -1080
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "binaryData": true,
+        "binaryPropertyName": "pdf",
+        "encoding": "hex",
+        "dataPropertyName": "file_hash"
+      },
+      "id": "6e75802c-b4a5-4644-88a3-e6002a8385e8",
+      "name": "SHA-256 Hash",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        -160,
+        -1320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "pdf",
+        "options": {
+          "joinPages": false
+        }
+      },
+      "id": "5ce3339d-4bff-4412-b1eb-d59270062643",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        280,
+        -1320
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The SHA-256 (Crypto) node drops binary data, so bring the PDF back from \"Validate Upload\"\nreturn {\n  json: $json,\n  binary: $('Validate Upload').item.binary\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "c99e8aaa-9957-4248-b54f-8d82237787ba",
+      "name": "Restore PDF File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        60,
+        -1320
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: $json.error && typeof $json.error === 'string' ? $json.error : 'The PDF could not be read. It may be damaged, password-protected or image-only.' }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "id": "62655fe0-1d8a-4663-b3ad-02162ac63289",
+      "name": "Respond: Unreadable PDF (422)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        -1060
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('RAG Config').first().json.config.qdrant_points_url }}/scroll",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { should: [ { key: 'file_hash', match: { value: $('SHA-256 Hash').first().json.file_hash } }, { key: 'document_id', match: { value: $('Validate Upload').first().json.document_id } } ] }, limit: 50, with_payload: ['document_id', 'file_hash', 'document_title'], with_vector: false }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "4b7f214a-c299-4884-adc2-61326797916a",
+      "name": "Qdrant: Check Existing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        -1340
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: typeof $json.error === 'string' ? $json.error : (($json.error && ($json.error.description || $json.error.message)) || 'An external service (Gemini or Qdrant) did not respond correctly. Please try again.') }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "638af231-8019-43c4-8f6c-e8ee8e9a3699",
+      "name": "Respond: Ingest Service Error (502)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2220,
+        -820
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Decides: duplicate (same file hash), update (same document_id, new file) or new.\nconst v = $('Validate Upload').first().json;\nconst hash = $('SHA-256 Hash').first().json.file_hash;\nconst points = ($json.result && $json.result.points) || [];\n\nconst sameFile = points.find(p => p.payload && p.payload.file_hash === hash);\nconst sameDoc = points.some(p => p.payload && p.payload.document_id === v.document_id);\n\nlet action = 'new';\nif (sameFile) action = 'duplicate';\nelse if (sameDoc) action = 'update';\n\nreturn {\n  json: {\n    action,\n    document_id: v.document_id,\n    title: v.title,\n    subject_code: v.subject_code,\n    file_name: v.file_name,\n    file_hash: hash,\n    existing_document_id: sameFile ? sameFile.payload.document_id : null,\n    existing_title: sameFile ? sameFile.payload.document_title : null\n  }\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "04831507-d568-4c1a-8c17-23416bc691c4",
+      "name": "Decide Ingest Action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -1340
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "duplicate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "95b4693d-6b94-4590-8191-b15915ff599f"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "duplicate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "update",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "e5bb4248-c3fb-4ada-996d-10a4208fed59"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "update"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "new",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "571c2661-f062-4dce-b699-f3e18a19e73c"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "new"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "dfcca37d-a92d-4517-90b3-31c143497943",
+      "name": "Route Ingest Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        940,
+        -1340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, duplicate: true, error: 'This exact file is already in the knowledge base.', existing_document_id: $json.existing_document_id, existing_title: $json.existing_title }) }}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "id": "f6bba50c-2ce6-4425-9f64-6a972c69e5ef",
+      "name": "Respond: Duplicate (409)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1180,
+        -1560
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('RAG Config').first().json.config.qdrant_points_url }}/delete?wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { must: [ { key: 'document_id', match: { value: $('Decide Ingest Action').first().json.document_id } } ] } }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "166b4be3-2969-4317-b6df-6f6953437b48",
+      "name": "Qdrant: Delete Old Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        -1360
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "operation": "deleteRows",
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "document_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Decide Ingest Action').first().json.document_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d85243f8-8128-4551-a154-e3113da0c564",
+      "name": "Registry: Remove Old Row",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        -1360
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Splits each PDF page into overlapping chunks (page numbers kept),\n// then groups chunks into batches for the Gemini embedding API.\nconst cfg = $('RAG Config').first().json.config;\nconst d = $('Decide Ingest Action').first().json;\nconst ex = $('Extract PDF Text').first().json;\n\nlet pages = Array.isArray(ex.text) ? ex.text : String(ex.text || '').split('\\f');\npages = pages.map(p => String(p || '')\n  .replace(/\\u0000/g, '')\n  .replace(/[ \\t]+/g, ' ')\n  .replace(/ *\\n */g, '\\n')\n  .replace(/\\n{3,}/g, '\\n\\n')\n  .trim());\n\nfunction chunkText(text, size, overlap) {\n  const out = [];\n  let start = 0;\n  while (start < text.length) {\n    let end = Math.min(start + size, text.length);\n    if (end < text.length) {\n      const win = text.slice(start, end);\n      const br = Math.max(win.lastIndexOf('\\n\\n'), win.lastIndexOf('. '), win.lastIndexOf('\\n'));\n      if (br > size * 0.5) end = start + br + 1;\n    }\n    const piece = text.slice(start, end).trim();\n    if (piece.length >= 30) out.push(piece);\n    if (end >= text.length) break;\n    start = Math.max(end - overlap, start + 1);\n  }\n  return out;\n}\n\nconst chunks = [];\npages.forEach((pageText, i) => {\n  chunkText(pageText, cfg.chunk_size, cfg.chunk_overlap).forEach(t => {\n    chunks.push({\n      document_id: d.document_id,\n      document_title: d.title,\n      subject_code: d.subject_code,\n      file_name: d.file_name,\n      file_hash: d.file_hash,\n      page_number: i + 1,\n      chunk_index: chunks.length,\n      text: t\n    });\n  });\n});\n\nif (chunks.length === 0) {\n  return [{ json: { has_text: false, error: 'No readable text found. Scanned/image-only PDFs are not supported yet – please upload a text-based PDF.' } }];\n}\n\nconst items = [];\nfor (let b = 0; b * cfg.embed_batch_size < chunks.length; b++) {\n  const batch = chunks.slice(b * cfg.embed_batch_size, (b + 1) * cfg.embed_batch_size);\n  items.push({\n    json: {\n      has_text: true,\n      batch_index: b,\n      page_count: pages.length,\n      chunk_count: chunks.length,\n      chunks: batch,\n      request_body: {\n        requests: batch.map(c => ({\n          model: `models/${cfg.embedding_model}`,\n          content: { parts: [{ text: c.text }] },\n          taskType: 'RETRIEVAL_DOCUMENT',\n          title: d.title,\n          outputDimensionality: cfg.embedding_dims\n        }))\n      }\n    }\n  });\n}\nreturn items;\n"
+      },
+      "id": "8d4a8866-2639-444b-b690-70abae130ba8",
+      "name": "Chunk & Batch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1620,
+        -1180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "55f595e5-753a-4075-a9b2-27ad5e4917db",
+              "leftValue": "={{ $json.has_text }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "663615dc-e029-49ee-8061-b89b173b409e",
+      "name": "Has Text?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1840,
+        -1180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('RAG Config').first().json.config.gemini_models_url }}/{{ $('RAG Config').first().json.config.embedding_model }}:batchEmbedContents",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request_body) }}",
+        "options": {
+          "timeout": 120000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 15000
+            }
+          }
+        }
+      },
+      "id": "4b1500de-45ca-4b86-a2bd-5eb3268188fc",
+      "name": "Gemini: Embed Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2060,
+        -1200
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pairs every Gemini embedding with its chunk and builds Qdrant points.\nconst cfg = $('RAG Config').first().json.config;\nconst batches = $('Chunk & Batch').all();\nconst results = $input.all();\n\nfunction uuid() {\n  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n    const r = Math.random() * 16 | 0;\n    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);\n  });\n}\nconst failed = (msg) => [{ json: { ok: false, error: msg } }];\n\nif (results.length !== batches.length) return failed(`Expected ${batches.length} embedding responses, got ${results.length}.`);\n\nconst now = new Date().toISOString();\nconst out = [];\nfor (let i = 0; i < results.length; i++) {\n  const r = results[i].json;\n  if (r.error) return failed(`Gemini embedding failed on batch ${i + 1}: ${r.error.message || JSON.stringify(r.error)}`);\n  const chunks = batches[i].json.chunks;\n  const embs = r.embeddings || [];\n  if (embs.length !== chunks.length) return failed(`Batch ${i + 1}: got ${embs.length} embeddings for ${chunks.length} chunks.`);\n  const points = chunks.map((c, j) => {\n    const vec = embs[j].values || [];\n    if (vec.length !== cfg.embedding_dims) throw new Error(`Embedding size ${vec.length} does not match embedding_dims ${cfg.embedding_dims}.`);\n    return { id: uuid(), vector: vec, payload: { ...c, uploaded_at: now } };\n  });\n  out.push({ json: { ok: true, points } });\n}\nreturn out;\n"
+      },
+      "id": "167077cf-4c02-4b06-b4a5-53a3dabb7783",
+      "name": "Build Qdrant Points",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2280,
+        -1200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "96a0fea6-3686-47e5-974f-7bd4ef67fd39",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "9b9e7b7d-634a-42f3-b936-170cffbee4ac",
+      "name": "Embeddings OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2500,
+        -1200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('RAG Config').first().json.config.qdrant_points_url }}?wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ points: $json.points }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "2c9209a3-9e62-43e8-b140-043c706bbf50",
+      "name": "Qdrant: Store Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2720,
+        -1220
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Checks every Qdrant upsert succeeded and prepares the registry row.\nconst results = $input.all();\nconst bad = results.filter(r => r.json.error || r.json.status !== 'ok');\nif (bad.length) {\n  const e = bad[0].json.error;\n  return [{ json: { status: 'failed', error: `Qdrant upsert failed: ${e ? (e.message || JSON.stringify(e)) : JSON.stringify(bad[0].json)}` } }];\n}\nconst d = $('Decide Ingest Action').first().json;\nconst first = $('Chunk & Batch').first().json;\nreturn [{\n  json: {\n    document_id: d.document_id,\n    title: d.title,\n    subject_code: d.subject_code,\n    file_name: d.file_name,\n    file_hash: d.file_hash,\n    page_count: first.page_count,\n    chunk_count: first.chunk_count,\n    status: 'indexed'\n  }\n}];\n"
+      },
+      "id": "e7407766-d994-44c3-847e-42e380804311",
+      "name": "Summarize Ingest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2940,
+        -1220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "57a7d7be-f9c4-411b-a5ad-119314595d7c",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "indexed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "e276be34-60cc-4488-8d81-b58fd9a3d157",
+      "name": "Stored OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3160,
+        -1220
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "operation": "insert",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "d3996c2e-ddca-4ac6-8ce1-19c4857a40d5",
+      "name": "Registry: Add Document",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        3380,
+        -1240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, action: $('Decide Ingest Action').first().json.action === 'update' ? 'updated' : 'created', document: $('Summarize Ingest').first().json }) }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "id": "8c639b39-60cd-48dc-a3b4-c51fc9418dd9",
+      "name": "Respond: Ingest Success (201)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3600,
+        -1240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validates the question and prepares the follow-up rewrite request.\nconst cfg = $json.config;\nconst body = $json.body || {};\nconst fail = (error) => ({ json: { ok: false, error } });\n\nconst question = String(body.question || '').trim();\nif (question.length < 3) return fail('question is required (at least 3 characters).');\nif (question.length > 1000) return fail('question is too long (max 1000 characters).');\n\nconst subject = String(body.subject_code || '').trim();\nif (subject && !cfg.allowed_subjects.includes(subject)) {\n  return fail(`subject_code must be one of: ${cfg.allowed_subjects.join(', ')} (or left empty).`);\n}\n\nconst sessionId = String(body.session_id || '').slice(0, 100) || ('s-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));\n\nlet history = Array.isArray(body.history) ? body.history : [];\nhistory = history\n  .filter(h => h && typeof h.content === 'string' && (h.role === 'user' || h.role === 'assistant'))\n  .slice(-cfg.max_history_turns)\n  .map(h => ({ role: h.role, content: h.content.slice(0, 2000) }));\n\nconst transcript = history.map(h => `${h.role === 'user' ? 'Student' : 'Assistant'}: ${h.content}`).join('\\n');\n\nreturn {\n  json: {\n    ok: true,\n    question,\n    subject_code: subject,\n    session_id: sessionId,\n    history,\n    has_history: history.length > 0,\n    standalone_question: question,\n    rewrite_request: {\n      systemInstruction: { parts: [{ text: 'You rewrite a student\\'s latest message into ONE standalone question that can be understood without the conversation. Keep the original language and all mathematical details. Output only the rewritten question, nothing else.' }] },\n      contents: [{ role: 'user', parts: [{ text: `Conversation so far:\\n${transcript}\\n\\nLatest message: ${question}\\n\\nStandalone question:` }] }],\n      generationConfig: { temperature: 0 }\n    }\n  }\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "12886f50-01e1-46ad-867b-d73f4504aecc",
+      "name": "Validate Question",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -600,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eac6677a-94cc-4ce7-9364-0e95ebdf7b5e",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "84943ebc-d679-4289-b9a8-92a0cccb72aa",
+      "name": "Question Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -380,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: $json.error }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "1935775d-afb5-4e86-b27f-c0dd3dde6c7a",
+      "name": "Respond: Invalid Question (400)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d6ffb4eb-c91f-4ed3-a248-6c0b2f5dca66",
+              "leftValue": "={{ $json.has_history }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "e211e1d5-bbc4-4cfc-a730-a218c4be50ab",
+      "name": "Is Follow-up?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -160,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('RAG Config').first().json.config.gemini_models_url }}/{{ $('RAG Config').first().json.config.chat_model }}:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.rewrite_request) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "d80cd772-43a5-426b-acd1-a48e776582fd",
+      "name": "Gemini: Rewrite Follow-up",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        60,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Takes Gemini's rewritten question (falls back to the original if empty).\nconst v = $('Validate Question').first().json;\nconst parts = ($json.candidates && $json.candidates[0] && $json.candidates[0].content && $json.candidates[0].content.parts) || [];\nconst text = parts.filter(p => !p.thought).map(p => p.text || '').join('').trim().replace(/^[\"']|[\"']$/g, '');\nreturn { json: { ...v, standalone_question: (text && text.length < 1000) ? text : v.question } };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "7805617e-db25-46d9-bd86-d8df43fb266d",
+      "name": "Use Rewritten Question",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('RAG Config').first().json.config.gemini_models_url }}/{{ $('RAG Config').first().json.config.embedding_model }}:embedContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'models/' + $('RAG Config').first().json.config.embedding_model, content: { parts: [ { text: $json.standalone_question } ] }, taskType: 'RETRIEVAL_QUERY', outputDimensionality: $('RAG Config').first().json.config.embedding_dims }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "d4370ffa-6814-4fd5-9e51-772e40f2550e",
+      "name": "Gemini: Embed Question",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        180
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: typeof $json.error === 'string' ? $json.error : (($json.error && ($json.error.description || $json.error.message)) || 'An external service (Gemini or Qdrant) did not respond correctly. Please try again.') }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "cc0e9920-25fb-4ed6-9136-781ac93125b3",
+      "name": "Respond: Ask Service Error (502)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the Qdrant similarity-search request from the question embedding.\nconst cfg = $('RAG Config').first().json.config;\nconst v = $('Validate Question').first().json;\nconst standalone = $('Use Rewritten Question').isExecuted\n  ? $('Use Rewritten Question').first().json.standalone_question\n  : v.question;\nconst vector = ($json.embedding && $json.embedding.values) || [];\nif (vector.length !== cfg.embedding_dims) {\n  return { json: { ok: false, error: `Question embedding has ${vector.length} values, expected ${cfg.embedding_dims}.` } };\n}\nconst search = { query: vector, limit: cfg.top_k, with_payload: true, with_vector: false };\nif (v.subject_code) search.filter = { must: [{ key: 'subject_code', match: { any: [v.subject_code, 'general'] } }] };\nreturn { json: { ok: true, standalone_question: standalone, search_body: search } };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "3ec5b3d9-88aa-4642-b25a-c29c0858b874",
+      "name": "Build Search Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('RAG Config').first().json.config.qdrant_points_url }}/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.search_body) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "23d8088f-b087-45de-8fbb-e9dbbe8a9c5e",
+      "name": "Qdrant: Search Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        180
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Keeps only chunks above the score threshold and builds the grounded prompt.\nconst cfg = $('RAG Config').first().json.config;\nconst v = $('Validate Question').first().json;\nconst s = $('Build Search Request').first().json;\nconst points = ($json.result && $json.result.points) || [];\nconst topScore = points.length ? Math.round(points[0].score * 1000) / 1000 : 0;\nconst good = points.filter(p => p.score >= cfg.score_threshold && p.payload && p.payload.text);\n\nif (good.length === 0) {\n  return { json: { has_context: false, top_score: topScore } };\n}\n\nconst sources = good.map((p, i) => ({\n  ref: `S${i + 1}`,\n  document_id: p.payload.document_id,\n  document_title: p.payload.document_title,\n  subject_code: p.payload.subject_code,\n  page_number: p.payload.page_number || null,\n  score: Math.round(p.score * 1000) / 1000\n}));\nconst context = good.map((p, i) =>\n  `[S${i + 1}] ${p.payload.document_title} (${p.payload.subject_code}), page ${p.payload.page_number || '?'}\\n${p.payload.text}`\n).join('\\n\\n---\\n\\n');\n\nconst system = [\n  `You are the ${cfg.assistant_name}, ${cfg.assistant_role}.`,\n  'Answer ONLY using the numbered SOURCES provided. Do not use outside knowledge for facts about the syllabus or exams.',\n  'Cite sources inline like [S1] or [S1, S2]. Cite ONCE per paragraph or once after a list, not on every line.',\n  'If the sources do not contain enough information to answer, reply with exactly: INSUFFICIENT_CONTEXT',\n  'Explain clearly and step by step for a secondary-school student. Keep the answer focused. Do not start with a greeting; answer the question directly.'\n].join('\\n');\n\nconst contents = v.history.map(h => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content }] }));\ncontents.push({ role: 'user', parts: [{ text: `SOURCES:\\n${context}\\n\\nQUESTION: ${s.standalone_question}` }] });\n\nreturn {\n  json: {\n    has_context: true,\n    top_score: topScore,\n    sources,\n    answer_request: {\n      systemInstruction: { parts: [{ text: system }] },\n      contents,\n      generationConfig: { temperature: 0.2 }\n    }\n  }\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "c09ce541-cf70-4ff5-bcee-31fc62d12fff",
+      "name": "Select Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e8d83ba9-f8dd-43ab-8062-b730d9f0ffd2",
+              "leftValue": "={{ $json.has_context }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "afef8b7a-0dad-4631-9553-211e3bb9b5bb",
+      "name": "Enough Context?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1380,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('RAG Config').first().json.config.gemini_models_url }}/{{ $('RAG Config').first().json.config.chat_model }}:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.answer_request) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "13a2fc00-cb4d-4df4-9ae9-26255fb41cb1",
+      "name": "Gemini: Grounded Answer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        160
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Cleans Gemini's answer and keeps only the sources it actually cited.\nconst v = $('Validate Question').first().json;\nconst sel = $('Select Context').first().json;\nconst s = $('Build Search Request').first().json;\nconst parts = ($json.candidates && $json.candidates[0] && $json.candidates[0].content && $json.candidates[0].content.parts) || [];\nconst text = parts.filter(p => !p.thought).map(p => p.text || '').join('').trim();\n\nif (!text || text.includes('INSUFFICIENT_CONTEXT')) {\n  return { json: { answered: false } };\n}\n// Handles [S1] and grouped citations like [S1, S2] or [S1, page 9]\nconst cited = new Set(((text.match(/\\[[^\\]]*\\]/g) || []).join(' ').match(/S\\d+/g)) || []);\nconst sources = cited.size ? sel.sources.filter(x => cited.has(x.ref)) : sel.sources;\nconst answerId = 'a-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);\n\nreturn {\n  json: {\n    answered: true,\n    answer_id: answerId,\n    session_id: v.session_id,\n    question: v.question,\n    standalone_question: s.standalone_question,\n    answer: text,\n    sources\n  }\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "9fa2d8b0-8d55-4f92-9a80-2b4759dffa2c",
+      "name": "Format Answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f84c076a-7593-4335-814b-3a1eda0ad2bd",
+              "leftValue": "={{ $json.answered }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "56b82327-d71e-40ae-9f29-0a885d37b5ac",
+      "name": "Model Answered?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2040,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, answered: true, answer_id: $json.answer_id, session_id: $json.session_id, question: $json.question, standalone_question: $json.standalone_question, answer: $json.answer, sources: $json.sources }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "3e71a3ff-8d42-4c5e-8ab7-41675865df6f",
+      "name": "Respond: Answer (200)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2260,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d7ce17aa-96f2-45d3-b206-95ded26dc025",
+              "name": "session_id",
+              "value": "={{ $('Validate Question').first().json.session_id }}",
+              "type": "string"
+            },
+            {
+              "id": "fde00cb0-88c0-4f69-943f-9c7961704073",
+              "name": "question",
+              "value": "={{ $('Validate Question').first().json.question }}",
+              "type": "string"
+            },
+            {
+              "id": "d725181f-1f16-4e01-8f6e-afcd37b13a4e",
+              "name": "subject_code",
+              "value": "={{ $('Validate Question').first().json.subject_code || 'any' }}",
+              "type": "string"
+            },
+            {
+              "id": "fb21f98a-6129-4c4f-9a9f-5327623746f3",
+              "name": "top_score",
+              "value": "={{ $('Select Context').first().json.top_score }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "29991501-06cb-46d3-9cac-f73085cc27da",
+      "name": "Unanswered Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2260,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "operation": "insert",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "b9b4197b-c344-4c9c-af07-0aad7f529e8e",
+      "name": "Log Unanswered Question",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        2480,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, answered: false, session_id: $('Validate Question').first().json.session_id, answer: $('RAG Config').first().json.config.insufficient_message, sources: [] }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "12a79a27-c19b-497c-9913-2c56673001a0",
+      "name": "Respond: Insufficient Info (200)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2700,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "operation": "get",
+        "returnAll": true,
+        "matchType": "anyCondition",
+        "filters": {},
+        "options": {}
+      },
+      "id": "772ef0a6-a206-4f49-a913-0a9c7536e15a",
+      "name": "Registry: Get All Documents",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        -600,
+        900
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const docs = $input.all()\n  .map(i => i.json)\n  .filter(r => r && r.document_id)\n  .map(r => ({\n    document_id: r.document_id,\n    title: r.title,\n    subject_code: r.subject_code,\n    file_name: r.file_name,\n    page_count: r.page_count,\n    chunk_count: r.chunk_count,\n    status: r.status,\n    uploaded_at: r.createdAt,\n    updated_at: r.updatedAt\n  }));\nreturn [{ json: { success: true, count: docs.length, documents: docs } }];\n"
+      },
+      "id": "c35b50ed-d9c5-4d5c-96e2-c5121202a2ce",
+      "name": "Format Document List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -380,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "eb040b95-141c-49fc-a50e-5cac3f374bee",
+      "name": "Respond: Document List (200)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -160,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: 'Could not read the document registry.' }) }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "364aa758-692c-4141-83f8-115dfb1c61e5",
+      "name": "Respond: List Error (500)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -160,
+        1080
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || {};\nconst id = String(body.document_id || '').trim();\nif (!id) return { json: { ok: false, error: 'document_id is required.' } };\nif (!/^[a-z0-9-]{1,80}$/.test(id)) return { json: { ok: false, error: 'document_id may contain only lowercase letters, numbers and hyphens.' } };\nreturn { json: { ok: true, document_id: id } };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "d13e3428-07f6-4d7a-9f44-4dcbe32c2c77",
+      "name": "Validate Delete",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        1300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0eaf1646-18b0-4843-99e8-5622e96c1a8f",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a6a78d83-43eb-4bd1-a1d8-9ab28d766f36",
+      "name": "Delete Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -80,
+        1300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: $json.error }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "21f4a710-3024-4511-8e89-3c385424500d",
+      "name": "Respond: Invalid Delete (400)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        140,
+        1500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('RAG Config').first().json.config.qdrant_points_url }}/delete?wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { must: [ { key: 'document_id', match: { value: $json.document_id } } ] } }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "d7244ddd-34b3-4ad1-aafd-42934aae09c4",
+      "name": "Qdrant: Delete Document Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        140,
+        1280
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: typeof $json.error === 'string' ? $json.error : (($json.error && ($json.error.description || $json.error.message)) || 'An external service (Gemini or Qdrant) did not respond correctly. Please try again.') }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "49a69ce9-796b-499d-ae71-ffbea59e92de",
+      "name": "Respond: Delete Service Error (502)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        360,
+        1500
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "operation": "deleteRows",
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "document_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Validate Delete').first().json.document_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4e53b069-f769-41ac-af18-2b0fb542282a",
+      "name": "Registry: Delete Row",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        360,
+        1280
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Counts how many registry rows were removed.\nconst id = $('Validate Delete').first().json.document_id;\nconst removed = $input.all().filter(i => i.json && i.json.document_id === id).length;\nreturn [{\n  json: removed > 0\n    ? { status_code: 200, body: { success: true, document_id: id, message: 'Document and its chunks were deleted.' } }\n    : { status_code: 404, body: { success: false, document_id: id, error: 'Document not found in the registry. Any matching chunks in Qdrant were still removed.' } }\n}];\n"
+      },
+      "id": "a284aeb0-8acb-4b1d-b24b-1dc006597160",
+      "name": "Delete Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        580,
+        1280
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.status_code }}"
+        }
+      },
+      "id": "cdfd0aa3-e8ee-41ca-b369-495ee18a0df7",
+      "name": "Respond: Delete Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        1280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || {};\nconst rating = String(body.rating || '').toLowerCase();\nif (!['up', 'down'].includes(rating)) return { json: { ok: false, error: 'rating must be \"up\" or \"down\".' } };\nconst question = String(body.question || '').trim();\nif (!question) return { json: { ok: false, error: 'question is required.' } };\nreturn {\n  json: {\n    ok: true,\n    session_id: String(body.session_id || '').slice(0, 100),\n    question: question.slice(0, 1000),\n    answer: String(body.answer || '').slice(0, 5000),\n    rating,\n    comment: String(body.comment || '').slice(0, 1000)\n  }\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "2ae61b43-1719-4953-9ac4-4c1dc389829a",
+      "name": "Validate Feedback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        1700
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9a17b6ac-4c27-434e-9bcc-98f74f9ca765",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "0a5df0d7-1859-4d94-bf57-c900abdb268e",
+      "name": "Feedback Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -80,
+        1700
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: $json.error }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "dd7682bf-771e-4bcc-a165-0a1a15cdabe7",
+      "name": "Respond: Invalid Feedback (400)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        140,
+        1900
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "246f697e-e42f-4d75-b40a-8f9d9ee2e856",
+              "name": "session_id",
+              "value": "={{ $json.session_id }}",
+              "type": "string"
+            },
+            {
+              "id": "9a3548de-ac67-4970-88a7-e527162b7e34",
+              "name": "question",
+              "value": "={{ $json.question }}",
+              "type": "string"
+            },
+            {
+              "id": "17417f39-775a-4b95-94fb-3207a4935af5",
+              "name": "answer",
+              "value": "={{ $json.answer }}",
+              "type": "string"
+            },
+            {
+              "id": "6c7d2fcb-d996-483c-8206-8a33e605168f",
+              "name": "rating",
+              "value": "={{ $json.rating }}",
+              "type": "string"
+            },
+            {
+              "id": "7cf7c884-daa7-492f-be43-6492cb9bf71e",
+              "name": "comment",
+              "value": "={{ $json.comment }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f991da8b-6777-4e0c-9517-2ad7f795da8e",
+      "name": "Feedback Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        140,
+        1680
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "operation": "insert",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a2cee55a-b037-48e4-9d5f-7e970ac72237",
+      "name": "Save Feedback",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        360,
+        1680
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, message: 'Thank you for your feedback!' }) }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "id": "9e46855a-9dbc-42de-a124-c58a26d1c515",
+      "name": "Respond: Feedback Saved (201)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        580,
+        1680
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "rag/insights",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "87be9d25-c6f4-4212-b56f-362d8bc16d67",
+      "name": "Webhook: Insights",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1400,
+        2100
+      ],
+      "webhookId": "32779908-4e79-48d8-a66c-000db4f556ab"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "operation": "get",
+        "returnAll": true,
+        "matchType": "anyCondition",
+        "filters": {},
+        "options": {}
+      },
+      "id": "37ae6000-ac3c-40b9-961d-355fd07bd3b3",
+      "name": "Insights: Unanswered",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        -300,
+        2100
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "operation": "get",
+        "returnAll": true,
+        "matchType": "anyCondition",
+        "filters": {},
+        "options": {}
+      },
+      "id": "b7ee1f45-f63a-4d4e-884f-871e944e03bb",
+      "name": "Insights: Feedback",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        2100
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combines the unanswered-question log and the feedback log for the dashboard.\nconst un = $('Insights: Unanswered').all().map(i => i.json).filter(r => r && r.question);\nconst fb = $('Insights: Feedback').all().map(i => i.json).filter(r => r && r.rating);\nconst newestFirst = (a, b) => String(b.createdAt).localeCompare(String(a.createdAt));\nreturn [{\n  json: {\n    success: true,\n    stats: {\n      unanswered_count: un.length,\n      feedback_up: fb.filter(f => f.rating === 'up').length,\n      feedback_down: fb.filter(f => f.rating === 'down').length\n    },\n    unanswered: un.sort(newestFirst).slice(0, 100).map(u => ({\n      question: u.question, subject_code: u.subject_code, top_score: u.top_score, session_id: u.session_id, created_at: u.createdAt\n    })),\n    feedback: fb.sort(newestFirst).slice(0, 100).map(f => ({\n      question: f.question, rating: f.rating, comment: f.comment, created_at: f.createdAt\n    }))\n  }\n}];\n"
+      },
+      "id": "859bbe2e-975e-45ce-8ac1-38e33f9b4677",
+      "name": "Build Insights",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        2100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "d64a4c88-0698-4410-8942-a7a8f3cf6292",
+      "name": "Respond: Insights (200)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        360,
+        2100
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Ingest a PDF\nRejects non-PDFs and exact duplicates (SHA-256). Re-uploading a changed file replaces its old chunks. Text is chunked per page, embedded and stored with page numbers.",
+        "height": 1040,
+        "width": 4460,
+        "color": 7
+      },
+      "id": "1e6369cf-9474-48e5-8fd9-4eb1bae4f37d",
+      "name": "Note 316180",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -1710
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Answer a question\nFollow-ups are rewritten into standalone questions. Only chunks above the score threshold are used; otherwise the question is logged as unanswered.",
+        "height": 900,
+        "width": 3560,
+        "color": 7
+      },
+      "id": "db62edb4-3c27-406d-b098-6f21e0bf35ad",
+      "name": "Note f2b6be",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## List documents",
+        "height": 500,
+        "width": 700,
+        "color": 7
+      },
+      "id": "c803fdd8-bb18-4cc9-8ddf-dfe2edf6cc83",
+      "name": "Note ed7be9",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        730
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Delete a document\nRemoves its chunks from Qdrant and its registry row.",
+        "height": 520,
+        "width": 1360,
+        "color": 7
+      },
+      "id": "50efe72a-3312-4b3d-ae4b-5071828f25b8",
+      "name": "Note 58b14b",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        1130
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Save feedback\nStores 👍 / 👎 ratings for answers.",
+        "height": 520,
+        "width": 1140,
+        "color": 7
+      },
+      "id": "d6b02ef4-b62f-4a4a-b27b-8b6f8b68f593",
+      "name": "Note fb7714",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        1530
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Insights for a dashboard\nReturns unanswered questions and feedback.",
+        "height": 300,
+        "width": 920,
+        "color": 7
+      },
+      "id": "02495cbd-cef9-49db-a86d-8dfecd5a9b8c",
+      "name": "Note 908598",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        1950
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Route the request\nAll webhooks share one configuration node.",
+        "height": 1100,
+        "width": 760,
+        "color": 7
+      },
+      "id": "6fd93603-0c53-4f95-9c45-070dc810f82f",
+      "name": "Note 1ebd61",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1480,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## RAG knowledge assistant for PDF documents\n\n### How it works\nTurns your PDFs (built for Cambridge maths syllabuses) into a question-answering assistant that cites document and page. Secured webhooks:\n- **POST /rag/ingest**: validates the PDF, skips duplicates, chunks text per page, embeds it with Gemini (768 dimensions) and stores it in Qdrant.\n- **POST /rag/ask**: rewrites follow-ups, searches Qdrant and answers only from matching chunks with [S1] citations. Weak matches get an \"insufficient information\" reply and are logged.\n- **GET /rag/documents**, **POST /rag/delete**, **POST /rag/feedback**, **GET /rag/insights**: manage documents and feedback.\n\n### Setup\n1. Qdrant: create a collection (size 768, Cosine) with keyword indexes on `document_id`, `subject_code`, `file_hash`.\n2. Create Data Tables **rag_documents** (document_id, title, subject_code, file_name, file_hash, page_count, chunk_count, status), **rag_unanswered** (session_id, question, subject_code, top_score) and **rag_feedback** (session_id, question, answer, rating, comment). Counts and score are numbers.\n3. Credentials: Header Auth for the webhooks, Header Auth named `api-key` for Qdrant, Google Gemini (PaLM) API.\n4. In **RAG Config**, set `qdrant_url`. Select the table in each Data Table node, then publish.\n\nTested on n8n 2.44.6 with the free Gemini tier, so ingestion pauses 15 s per 20 chunks.\n\n### Customization\nChange models, `top_k`, `score_threshold`, chunk size, subject codes and the assistant's role in **RAG Config**.",
+        "height": 900,
+        "width": 620
+      },
+      "id": "ada6b4e3-3168-4187-b427-af6c3413cc0c",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2180,
+        -1910
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook: Ingest PDF": {
+      "main": [
+        [
+          {
+            "node": "RAG Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Ask Question": {
+      "main": [
+        [
+          {
+            "node": "RAG Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: List Documents": {
+      "main": [
+        [
+          {
+            "node": "RAG Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Delete Document": {
+      "main": [
+        [
+          {
+            "node": "RAG Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Feedback": {
+      "main": [
+        [
+          {
+            "node": "RAG Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG Config": {
+      "main": [
+        [
+          {
+            "node": "Route Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Request": {
+      "main": [
+        [
+          {
+            "node": "Validate Upload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validate Question",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registry: Get All Documents",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validate Delete",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validate Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Unknown Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Upload": {
+      "main": [
+        [
+          {
+            "node": "Upload Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Valid?": {
+      "main": [
+        [
+          {
+            "node": "SHA-256 Hash",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Invalid Upload (400)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SHA-256 Hash": {
+      "main": [
+        [
+          {
+            "node": "Restore PDF File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore PDF File": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Qdrant: Check Existing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Unreadable PDF (422)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant: Check Existing": {
+      "main": [
+        [
+          {
+            "node": "Decide Ingest Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Ingest Service Error (502)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide Ingest Action": {
+      "main": [
+        [
+          {
+            "node": "Route Ingest Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Ingest Action": {
+      "main": [
+        [
+          {
+            "node": "Respond: Duplicate (409)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Qdrant: Delete Old Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chunk & Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant: Delete Old Chunks": {
+      "main": [
+        [
+          {
+            "node": "Registry: Remove Old Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Ingest Service Error (502)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registry: Remove Old Row": {
+      "main": [
+        [
+          {
+            "node": "Chunk & Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk & Batch": {
+      "main": [
+        [
+          {
+            "node": "Has Text?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Text?": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Embed Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Unreadable PDF (422)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Embed Chunks": {
+      "main": [
+        [
+          {
+            "node": "Build Qdrant Points",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Qdrant Points": {
+      "main": [
+        [
+          {
+            "node": "Embeddings OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings OK?": {
+      "main": [
+        [
+          {
+            "node": "Qdrant: Store Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Ingest Service Error (502)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant: Store Chunks": {
+      "main": [
+        [
+          {
+            "node": "Summarize Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Ingest": {
+      "main": [
+        [
+          {
+            "node": "Stored OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stored OK?": {
+      "main": [
+        [
+          {
+            "node": "Registry: Add Document",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Ingest Service Error (502)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registry: Add Document": {
+      "main": [
+        [
+          {
+            "node": "Respond: Ingest Success (201)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Question": {
+      "main": [
+        [
+          {
+            "node": "Question Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Question Valid?": {
+      "main": [
+        [
+          {
+            "node": "Is Follow-up?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Invalid Question (400)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Follow-up?": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Rewrite Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gemini: Embed Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Rewrite Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Use Rewritten Question",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Ask Service Error (502)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Rewritten Question": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Embed Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Embed Question": {
+      "main": [
+        [
+          {
+            "node": "Build Search Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Ask Service Error (502)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Search Request": {
+      "main": [
+        [
+          {
+            "node": "Qdrant: Search Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant: Search Chunks": {
+      "main": [
+        [
+          {
+            "node": "Select Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Ask Service Error (502)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Context": {
+      "main": [
+        [
+          {
+            "node": "Enough Context?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enough Context?": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Grounded Answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unanswered Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Grounded Answer": {
+      "main": [
+        [
+          {
+            "node": "Format Answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Ask Service Error (502)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Answer": {
+      "main": [
+        [
+          {
+            "node": "Model Answered?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model Answered?": {
+      "main": [
+        [
+          {
+            "node": "Respond: Answer (200)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unanswered Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unanswered Row": {
+      "main": [
+        [
+          {
+            "node": "Log Unanswered Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Unanswered Question": {
+      "main": [
+        [
+          {
+            "node": "Respond: Insufficient Info (200)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registry: Get All Documents": {
+      "main": [
+        [
+          {
+            "node": "Format Document List",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: List Error (500)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Document List": {
+      "main": [
+        [
+          {
+            "node": "Respond: Document List (200)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Delete": {
+      "main": [
+        [
+          {
+            "node": "Delete Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Valid?": {
+      "main": [
+        [
+          {
+            "node": "Qdrant: Delete Document Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Invalid Delete (400)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant: Delete Document Chunks": {
+      "main": [
+        [
+          {
+            "node": "Registry: Delete Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Delete Service Error (502)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registry: Delete Row": {
+      "main": [
+        [
+          {
+            "node": "Delete Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Result": {
+      "main": [
+        [
+          {
+            "node": "Respond: Delete Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Feedback": {
+      "main": [
+        [
+          {
+            "node": "Feedback Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Feedback Valid?": {
+      "main": [
+        [
+          {
+            "node": "Feedback Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Invalid Feedback (400)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Feedback Row": {
+      "main": [
+        [
+          {
+            "node": "Save Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Feedback": {
+      "main": [
+        [
+          {
+            "node": "Respond: Feedback Saved (201)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Insights": {
+      "main": [
+        [
+          {
+            "node": "Insights: Unanswered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insights: Unanswered": {
+      "main": [
+        [
+          {
+            "node": "Insights: Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insights: Feedback": {
+      "main": [
+        [
+          {
+            "node": "Build Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Insights": {
+      "main": [
+        [
+          {
+            "node": "Respond: Insights (200)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

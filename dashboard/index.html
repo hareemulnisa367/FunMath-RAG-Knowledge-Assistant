@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FunMath Academy · Knowledge Assistant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar">
+    <div class="side-title">KNOWLEDGE ASSISTANT</div>
+    <nav class="nav" id="nav">
+      <div class="nav-label">Students</div>
+      <button class="nav-item active" data-view="ask"><span class="nav-ico">💬</span>Ask FunMath</button>
+      <div class="nav-label">Manage</div>
+      <button class="nav-item" data-view="kb"><span class="nav-ico">📚</span>Knowledge base<span class="nav-count muted" id="navDocs">0</span></button>
+      <button class="nav-item" data-view="insights"><span class="nav-ico">📊</span>Insights<span class="nav-count warn" id="navUnanswered">0</span></button>
+      <button class="nav-item" data-view="settings"><span class="nav-ico">⚙️</span>Settings</button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="safety">
+        <div class="safety-title">📖 Grounded answers</div>
+        <div class="safety-text">Answers come <b>only</b> from your uploaded syllabus documents, with page references. If they don't cover a question, the assistant says so.</div>
+      </div>
+      <div class="conn" id="conn"><span class="dot"></span><span id="connText">Not connected</span></div>
+    </div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main class="main">
+    <header class="topbar">
+      <div class="head-brand">
+        <img src="logo.svg" class="head-logo" alt="">
+        <div>
+          <h1 class="head-name"><span class="fun">Fun</span>Math Academy</h1>
+          <p class="sub"><span id="greeting">Welcome</span> · <span id="subline">Ask anything about the Cambridge 4024 and 9709 syllabuses.</span></p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="btn ghost" id="refreshBtn" title="Refresh">↻ Refresh</button>
+      </div>
+    </header>
+
+    <section class="stats">
+      <div class="stat stat-blue"><div class="stat-label">Documents</div><div class="stat-value" id="sDocs">–</div><div class="stat-foot">Syllabuses in the knowledge base</div></div>
+      <div class="stat stat-green"><div class="stat-label">Knowledge chunks</div><div class="stat-value" id="sChunks">–</div><div class="stat-foot">Searchable passages in Qdrant</div></div>
+      <div class="stat stat-amber"><div class="stat-label">Unanswered</div><div class="stat-value" id="sUnanswered">–</div><div class="stat-foot">Questions the documents didn't cover</div></div>
+      <div class="stat stat-red"><div class="stat-label">Helpful answers</div><div class="stat-value" id="sHelpful">–</div><div class="stat-foot" id="sHelpfulFoot">From 👍 / 👎 feedback</div></div>
+    </section>
+
+    <!-- ===== Ask FunMath ===== -->
+    <section class="view" id="view-ask">
+      <div class="chat-panel">
+        <div class="list-head">
+          <div class="list-title">💬 Ask FunMath</div>
+          <div class="chat-tools">
+            <select id="subject" class="select" title="Which syllabus to search">
+              <option value="">All subjects</option>
+              <option value="4024">O Level 4024</option>
+              <option value="9709">AS &amp; A Level 9709</option>
+            </select>
+            <button class="btn ghost sm" id="newChat">＋ New chat</button>
+          </div>
+        </div>
+        <div class="chat" id="chat"></div>
+        <div class="composer">
+          <div class="suggest" id="suggest"></div>
+          <div class="composer-row">
+            <textarea id="question" rows="1" placeholder="Ask about papers, topics, formulae, calculators…"></textarea>
+            <button class="btn primary" id="sendBtn">Ask ➤</button>
+          </div>
+          <div class="composer-hint">Press <b>Enter</b> to send · <b>Shift + Enter</b> for a new line · Follow-up questions remember this chat.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Knowledge base ===== -->
+    <section class="view" id="view-kb" hidden>
+      <div class="kb-grid">
+        <div class="card">
+          <div class="list-head"><div class="list-title">⬆️ Upload a syllabus PDF</div></div>
+          <div class="card-body">
+            <label class="drop" id="drop">
+              <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+              <div class="drop-ico">📄</div>
+              <div id="dropText"><b>Choose a PDF</b> or drag it here</div>
+              <div class="drop-sub">Text-based PDFs only · max 25 MB</div>
+            </label>
+            <div class="field"><label for="docTitle">Title</label><input id="docTitle" placeholder="e.g. O Level Mathematics 4024 Syllabus"></div>
+            <div class="field"><label for="docSubject">Subject</label>
+              <select id="docSubject" class="select wide">
+                <option value="4024">O Level Mathematics 4024</option>
+                <option value="9709">AS &amp; A Level Mathematics 9709</option>
+                <option value="general">General</option>
+              </select>
+            </div>
+            <button class="btn primary full" id="uploadBtn">Upload &amp; index ➤</button>
+            <div class="progress" id="progress" hidden>
+              <div class="spinner"></div>
+              <div><b>Indexing…</b> Reading pages, creating chunks and embeddings.<br>
+                <span class="muted-s">Free Gemini tier: about 15 seconds per 20 chunks, so a big syllabus can take a few minutes. Keep this page open.</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="list-head"><div class="list-title">📚 Documents</div><span class="muted-s" id="docCount"></span></div>
+          <div class="table-wrap"><table class="table" id="docTable"></table></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Insights ===== -->
+    <section class="view" id="view-insights" hidden>
+      <div class="kb-grid even">
+        <div class="card">
+          <div class="list-head"><div class="list-title">❓ Unanswered questions</div><span class="muted-s">Ideas for documents to add</span></div>
+          <div class="ins-list" id="unansweredList"></div>
+        </div>
+        <div class="card">
+          <div class="list-head"><div class="list-title">👍 Feedback</div><span class="muted-s" id="fbSummary"></span></div>
+          <div class="ins-list" id="feedbackList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Settings ===== -->
+    <section class="view" id="view-settings" hidden>
+      <div class="card settings">
+        <div class="list-head"><div class="list-title">⚙️ Connection settings</div></div>
+        <div class="card-body">
+          <p class="muted-p">These are saved only in <b>this browser</b>, never inside the dashboard files, so the files are safe to share.</p>
+          <div class="field"><label for="baseUrl">n8n webhook address</label>
+            <input id="baseUrl" placeholder="http://localhost:5678/webhook">
+            <div class="muted-s">Use <code>/webhook</code> once the workflow is published. Use <code>/webhook-test</code> only while testing in the editor.</div></div>
+          <div class="field"><label for="apiKey">RAG key (X-API-Key)</label>
+            <div class="key-row"><input id="apiKey" type="password" placeholder="Paste your FunMath RAG Key value" autocomplete="off">
+            <button class="btn ghost sm" id="showKey" type="button">👁 Show</button></div></div>
+          <div class="settings-actions">
+            <button class="btn primary" id="saveSettings">💾 Save &amp; test connection</button>
+            <button class="btn danger-ghost" id="clearSettings">Forget key</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toasts" id="toasts"></div>
+<script src="app.js"></script>
+</body>
+</html>
